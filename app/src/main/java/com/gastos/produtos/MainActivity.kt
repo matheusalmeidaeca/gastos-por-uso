@@ -2,11 +2,14 @@ package com.gastos.produtos
 
 import android.app.Activity
 import android.app.AlertDialog
+import android.content.ActivityNotFoundException
+import android.content.ClipData
 import android.content.Context
 import android.content.Intent
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.net.Uri
 import android.os.Bundle
 import android.text.InputType
 import android.view.Gravity
@@ -19,6 +22,7 @@ import android.widget.ScrollView
 import android.widget.Spinner
 import android.widget.TextView
 import android.widget.Toast
+import androidx.core.content.FileProvider
 import org.json.JSONArray
 import org.json.JSONObject
 import java.text.NumberFormat
@@ -187,11 +191,22 @@ class MainActivity : Activity() {
 
         barra.addView(linhaBotoes, LinearLayout.LayoutParams(match, wrap))
 
-        val bShare = botao("Compartilhar resumo", Color.parseColor("#DDE7E1"), escuro)
+        val linhaBotoes2 = LinearLayout(this)
+        linhaBotoes2.orientation = LinearLayout.HORIZONTAL
+
+        val bPdf = botao("Relatório PDF", Color.parseColor("#DDE7E1"), escuro)
+        bPdf.setOnClickListener { gerarPdf() }
+        linhaBotoes2.addView(bPdf, LinearLayout.LayoutParams(0, wrap, 1f))
+
+        val bShare = botao("Resumo em texto", Color.parseColor("#DDE7E1"), escuro)
         bShare.setOnClickListener { compartilhar() }
-        val lpShare = LinearLayout.LayoutParams(match, wrap)
-        lpShare.topMargin = dp(6)
-        barra.addView(bShare, lpShare)
+        val lpShare = LinearLayout.LayoutParams(0, wrap, 1f)
+        lpShare.leftMargin = dp(8)
+        linhaBotoes2.addView(bShare, lpShare)
+
+        val lpLinha2 = LinearLayout.LayoutParams(match, wrap)
+        lpLinha2.topMargin = dp(6)
+        barra.addView(linhaBotoes2, lpLinha2)
 
         raiz.addView(barra, LinearLayout.LayoutParams(match, wrap))
         setContentView(raiz)
@@ -441,6 +456,7 @@ class MainActivity : Activity() {
 
         val eNome = campo("Nome do produto", "Ex.: Arroz", existente?.nome ?: "", false)
         val eUnidade = campo("Unidade de medida", "Ex.: g, ml, un, kg, L", existente?.unidade ?: "", false)
+        eUnidade.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
         val ePreco = campo("Preço pago pela embalagem (R$)", "Ex.: 25,90", existente?.let { num(it.preco) } ?: "", true)
         val eEmb = campo("Quantidade que vem na embalagem", "Ex.: 5000", existente?.let { num(it.qtdEmbalagem) } ?: "", true)
         val eUso = campo("Quantidade usada a cada vez", "Ex.: 200", existente?.let { num(it.qtdPorUso) } ?: "", true)
@@ -557,6 +573,50 @@ class MainActivity : Activity() {
         i.type = "text/plain"
         i.putExtra(Intent.EXTRA_TEXT, sb.toString())
         startActivity(Intent.createChooser(i, "Compartilhar resumo"))
+    }
+
+    // ---------- relatório em PDF ----------
+
+    private fun gerarPdf() {
+        if (produtos.isEmpty() && contas.isEmpty()) {
+            Toast.makeText(this, "Adicione contas ou produtos primeiro.", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val uri: Uri = try {
+            val arquivo = PdfRelatorio(produtos, contas).gerar(this)
+            FileProvider.getUriForFile(this, "com.gastos.produtos.fileprovider", arquivo)
+        } catch (e: Exception) {
+            Toast.makeText(this, "Não foi possível gerar o PDF.", Toast.LENGTH_LONG).show()
+            return
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Relatório pronto")
+            .setMessage("O que você quer fazer com o PDF?")
+            .setPositiveButton("Abrir") { _, _ -> abrirPdf(uri) }
+            .setNeutralButton("Enviar") { _, _ -> enviarPdf(uri) }
+            .setNegativeButton("Fechar", null)
+            .show()
+    }
+
+    private fun abrirPdf(uri: Uri) {
+        val i = Intent(Intent.ACTION_VIEW)
+        i.setDataAndType(uri, "application/pdf")
+        i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        try {
+            startActivity(i)
+        } catch (e: ActivityNotFoundException) {
+            Toast.makeText(this, "Nenhum app de PDF encontrado. Use \"Enviar\".", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun enviarPdf(uri: Uri) {
+        val i = Intent(Intent.ACTION_SEND)
+        i.type = "application/pdf"
+        i.putExtra(Intent.EXTRA_STREAM, uri)
+        i.putExtra(Intent.EXTRA_SUBJECT, "Relatório de Gastos")
+        i.clipData = ClipData.newRawUri("Relatório", uri)
+        i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        startActivity(Intent.createChooser(i, "Enviar relatório"))
     }
 
     // ---------- armazenamento ----------
