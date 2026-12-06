@@ -16,6 +16,13 @@ data class Produto(
     var periodo: Int          // 0 = dia, 1 = semana, 2 = mês, 3 = ano
 )
 
+/** Conta fixa que se repete todo mês (aluguel, luz, internet...). */
+data class ContaFixa(
+    val id: Long,
+    var nome: String,
+    var valor: Double // valor mensal
+)
+
 object Calc {
     const val DIAS_SEMANA = 7.0
     const val DIAS_MES = 365.0 / 12.0
@@ -33,6 +40,9 @@ object Calc {
         (p.usos / DIAS_DO_PERIODO[p.periodo]) * p.qtdPorUso
 
     fun custoDia(p: Produto): Double = consumoDiario(p) * custoPorUnidade(p)
+
+    fun custoDiaConta(c: ContaFixa): Double = c.valor / DIAS_MES
+    fun custoSemanaConta(c: ContaFixa): Double = custoDiaConta(c) * DIAS_SEMANA
     fun custoSemana(p: Produto): Double = custoDia(p) * DIAS_SEMANA
     fun custoMes(p: Produto): Double = custoDia(p) * DIAS_MES
     fun custoAno(p: Produto): Double = custoDia(p) * DIAS_ANO

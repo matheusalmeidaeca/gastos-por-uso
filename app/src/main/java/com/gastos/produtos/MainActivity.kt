@@ -27,6 +27,7 @@ import java.util.Locale
 class MainActivity : Activity() {
 
     private val produtos = mutableListOf<Produto>()
+    private val contas = mutableListOf<ContaFixa>()
     private val ptBR = Locale("pt", "BR")
     private val moeda: NumberFormat = NumberFormat.getCurrencyInstance(ptBR)
 
@@ -160,7 +161,7 @@ class MainActivity : Activity() {
         raiz.addView(scroll, LinearLayout.LayoutParams(match, 0, 1f))
 
         vazio = TextView(this)
-        vazio.text = "Nenhum produto ainda.\n\nToque em \"+ Adicionar produto\" e informe o preço da embalagem e quanto você usa por vez e por período. O app calcula o gasto diário, semanal e mensal."
+        vazio.text = "Nada cadastrado ainda.\n\nAdicione contas fixas mensais (aluguel, luz, internet...) e produtos de uso periódico (preço da embalagem, quanto usa por vez e por período). O app soma tudo em gasto diário, semanal e mensal."
         vazio.textSize = 15f
         vazio.setTextColor(cinza)
         vazio.gravity = Gravity.CENTER
@@ -171,9 +172,20 @@ class MainActivity : Activity() {
         barra.orientation = LinearLayout.VERTICAL
         barra.setPadding(dp(16), dp(4), dp(16), dp(12))
 
-        val bAdd = botao("+ Adicionar produto", verde, Color.WHITE)
+        val linhaBotoes = LinearLayout(this)
+        linhaBotoes.orientation = LinearLayout.HORIZONTAL
+
+        val bConta = botao("+ Conta fixa", verde, Color.WHITE)
+        bConta.setOnClickListener { abrirDialogoConta(null) }
+        linhaBotoes.addView(bConta, LinearLayout.LayoutParams(0, wrap, 1f))
+
+        val bAdd = botao("+ Produto", verde, Color.WHITE)
         bAdd.setOnClickListener { abrirDialogo(null) }
-        barra.addView(bAdd, LinearLayout.LayoutParams(match, wrap))
+        val lpAdd = LinearLayout.LayoutParams(0, wrap, 1f)
+        lpAdd.leftMargin = dp(8)
+        linhaBotoes.addView(bAdd, lpAdd)
+
+        barra.addView(linhaBotoes, LinearLayout.LayoutParams(match, wrap))
 
         val bShare = botao("Compartilhar resumo", Color.parseColor("#DDE7E1"), escuro)
         bShare.setOnClickListener { compartilhar() }
@@ -186,19 +198,159 @@ class MainActivity : Activity() {
     }
 
     private fun atualizar() {
-        val totalDia = produtos.sumOf { Calc.custoDia(it) }
+        val totalDia = totalDia()
+        val mesProdutos = produtos.sumOf { Calc.custoMes(it) }
+        val mesContas = contas.sumOf { it.valor }
         tvDia.text = moeda.format(totalDia)
         tvSemana.text = moeda.format(totalDia * Calc.DIAS_SEMANA)
         tvMes.text = moeda.format(totalDia * Calc.DIAS_MES)
-        tvAno.text = "Ano: " + moeda.format(totalDia * Calc.DIAS_ANO) + "  •  " + produtos.size + " produto(s)"
+        tvAno.text = "Ano: " + moeda.format(totalDia * Calc.DIAS_ANO) +
+            "\nContas fixas: " + moeda.format(mesContas) + "/mês  •  Produtos: " + moeda.format(mesProdutos) + "/mês"
 
         lista.removeAllViews()
-        if (produtos.isEmpty()) {
+        if (produtos.isEmpty() && contas.isEmpty()) {
             lista.addView(vazio)
             return
         }
-        for (p in produtos.sortedByDescending { Calc.custoDia(it) }) {
-            lista.addView(cartaoProduto(p, totalDia))
+        if (contas.isNotEmpty()) {
+            lista.addView(secao("Contas fixas mensais"))
+            for (c in contas.sortedByDescending { it.valor }) {
+                lista.addView(cartaoConta(c, totalDia))
+            }
+        }
+        if (produtos.isNotEmpty()) {
+            lista.addView(secao("Produtos de uso periódico"))
+            for (p in produtos.sortedByDescending { Calc.custoDia(it) }) {
+                lista.addView(cartaoProduto(p, totalDia))
+            }
+        }
+    }
+
+    private fun totalDia(): Double =
+        produtos.sumOf { Calc.custoDia(it) } + contas.sumOf { Calc.custoDiaConta(it) }
+
+    private fun secao(texto: String): TextView {
+        val t = TextView(this)
+        t.text = texto
+        t.textSize = 14f
+        t.typeface = Typeface.DEFAULT_BOLD
+        t.setTextColor(verde)
+        t.setPadding(dp(4), dp(12), 0, dp(2))
+        return t
+    }
+
+    private fun cartaoConta(c: ContaFixa, totalDia: Double): LinearLayout {
+        val card = LinearLayout(this)
+        card.orientation = LinearLayout.VERTICAL
+        card.background = fundo(Color.WHITE, 14)
+        card.setPadding(dp(16), dp(12), dp(16), dp(12))
+
+        val topo = LinearLayout(this)
+        topo.orientation = LinearLayout.HORIZONTAL
+        val nome = TextView(this)
+        nome.text = c.nome
+        nome.textSize = 16f
+        nome.typeface = Typeface.DEFAULT_BOLD
+        nome.setTextColor(escuro)
+        topo.addView(nome, LinearLayout.LayoutParams(0, wrap, 1f))
+        val mes = TextView(this)
+        mes.text = moeda.format(c.valor) + "/mês"
+        mes.textSize = 15f
+        mes.typeface = Typeface.DEFAULT_BOLD
+        mes.setTextColor(verde)
+        topo.addView(mes, LinearLayout.LayoutParams(wrap, wrap))
+        card.addView(topo, LinearLayout.LayoutParams(match, wrap))
+
+        val sb = StringBuilder()
+        sb.append(moeda.format(Calc.custoDiaConta(c))).append("/dia  ·  ")
+            .append(moeda.format(Calc.custoSemanaConta(c))).append("/semana")
+        if (totalDia > 0) {
+            val pct = Calc.custoDiaConta(c) / totalDia * 100.0
+            sb.append("  ·  ").append(String.format(ptBR, "%.0f%%", pct)).append(" do total")
+        }
+        val det = TextView(this)
+        det.text = sb.toString()
+        det.textSize = 12f
+        det.setTextColor(cinza)
+        det.setPadding(0, dp(4), 0, 0)
+        card.addView(det)
+
+        card.setOnClickListener { abrirDialogoConta(c) }
+        val lp = LinearLayout.LayoutParams(match, wrap)
+        lp.topMargin = dp(8)
+        card.layoutParams = lp
+        return card
+    }
+
+    private fun abrirDialogoConta(existente: ContaFixa?) {
+        val caixa = LinearLayout(this)
+        caixa.orientation = LinearLayout.VERTICAL
+        caixa.setPadding(dp(20), dp(8), dp(20), dp(8))
+
+        val t1 = TextView(this)
+        t1.text = "Nome da conta"
+        t1.textSize = 13f
+        t1.setTextColor(cinza)
+        t1.setPadding(0, dp(12), 0, 0)
+        caixa.addView(t1)
+        val eNome = EditText(this)
+        eNome.hint = "Ex.: Aluguel, Luz, Internet"
+        eNome.setText(existente?.nome ?: "")
+        eNome.setSingleLine(true)
+        eNome.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+        caixa.addView(eNome)
+
+        val t2 = TextView(this)
+        t2.text = "Valor por mês (R$)"
+        t2.textSize = 13f
+        t2.setTextColor(cinza)
+        t2.setPadding(0, dp(12), 0, 0)
+        caixa.addView(t2)
+        val eValor = EditText(this)
+        eValor.hint = "Ex.: 800"
+        eValor.setText(existente?.let { num(it.valor) } ?: "")
+        eValor.setSingleLine(true)
+        eValor.inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
+        caixa.addView(eValor)
+
+        val b = AlertDialog.Builder(this)
+        b.setTitle(if (existente == null) "Nova conta fixa" else "Editar conta fixa")
+        b.setView(caixa)
+        b.setPositiveButton("Salvar", null)
+        b.setNegativeButton("Cancelar", null)
+        if (existente != null) {
+            b.setNeutralButton("Excluir") { _, _ ->
+                AlertDialog.Builder(this)
+                    .setTitle("Excluir conta")
+                    .setMessage("Excluir \"" + existente.nome + "\"?")
+                    .setPositiveButton("Excluir") { _, _ ->
+                        contas.remove(existente)
+                        salvar()
+                        atualizar()
+                    }
+                    .setNegativeButton("Cancelar", null)
+                    .show()
+            }
+        }
+        val dialogo = b.create()
+        dialogo.show()
+
+        dialogo.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+            val nome = eNome.text.toString().trim()
+            val valor = lerNumero(eValor.text.toString())
+            if (nome.isEmpty() || valor == null || valor < 0) {
+                Toast.makeText(this, "Informe o nome e o valor mensal.", Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
+            }
+            if (existente == null) {
+                contas.add(ContaFixa(System.currentTimeMillis(), nome, valor))
+            } else {
+                existente.nome = nome
+                existente.valor = valor
+            }
+            salvar()
+            atualizar()
+            dialogo.dismiss()
         }
     }
 
@@ -375,13 +527,20 @@ class MainActivity : Activity() {
     // ---------- compartilhar ----------
 
     private fun compartilhar() {
-        if (produtos.isEmpty()) {
-            Toast.makeText(this, "Adicione produtos primeiro.", Toast.LENGTH_SHORT).show()
+        if (produtos.isEmpty() && contas.isEmpty()) {
+            Toast.makeText(this, "Adicione contas ou produtos primeiro.", Toast.LENGTH_SHORT).show()
             return
         }
-        val totalDia = produtos.sumOf { Calc.custoDia(it) }
+        val totalDia = totalDia()
         val sb = StringBuilder()
         sb.append("Resumo de gastos\n\n")
+        if (contas.isNotEmpty()) {
+            sb.append("Contas fixas:\n")
+            for (c in contas.sortedByDescending { it.valor }) {
+                sb.append("• ").append(c.nome).append(": ").append(moeda.format(c.valor)).append("/mês\n")
+            }
+            sb.append("\nProdutos:\n")
+        }
         for (p in produtos.sortedByDescending { Calc.custoDia(it) }) {
             sb.append("• ").append(p.nome).append(": ")
                 .append(moeda.format(Calc.custoDia(p))).append("/dia, ")
@@ -416,12 +575,38 @@ class MainActivity : Activity() {
             o.put("periodo", p.periodo)
             arr.put(o)
         }
+        val arrContas = JSONArray()
+        for (c in contas) {
+            val o = JSONObject()
+            o.put("id", c.id)
+            o.put("nome", c.nome)
+            o.put("valor", c.valor)
+            arrContas.put(o)
+        }
         getSharedPreferences("dados", Context.MODE_PRIVATE)
-            .edit().putString("produtos", arr.toString()).apply()
+            .edit()
+            .putString("produtos", arr.toString())
+            .putString("contas", arrContas.toString())
+            .apply()
+    }
+
+    private fun carregarContas(s: String?) {
+        if (s == null) return
+        try {
+            val arr = JSONArray(s)
+            for (i in 0 until arr.length()) {
+                val o = arr.getJSONObject(i)
+                contas.add(ContaFixa(o.getLong("id"), o.getString("nome"), o.getDouble("valor")))
+            }
+        } catch (e: Exception) {
+            contas.clear()
+        }
     }
 
     private fun carregar() {
-        val s = getSharedPreferences("dados", Context.MODE_PRIVATE).getString("produtos", null) ?: return
+        val prefs = getSharedPreferences("dados", Context.MODE_PRIVATE)
+        carregarContas(prefs.getString("contas", null))
+        val s = prefs.getString("produtos", null) ?: return
         try {
             val arr = JSONArray(s)
             for (i in 0 until arr.length()) {
